@@ -1,0 +1,11 @@
+[Unit]
+Description=tesHal Cloudflare tunnel (optional, for remote access)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cloudflared tunnel --config %h/.cloudflared/<tunnel-name>.yml run <tunnel-name>
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=tesHal read-only token-gated dashboard (127.0.0.1:8124)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/tesHal
+ExecStart=/usr/bin/python3 -I %h/tesHal/dashboard.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

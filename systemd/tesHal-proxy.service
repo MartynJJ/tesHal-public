@@ -1,0 +1,11 @@
+[Unit]
+Description=tesHal Tesla command signing proxy (127.0.0.1:4443 only)
+After=network-online.target
+
+[Service]
+ExecStart=%h/.config/tesHal/proxy/tesla-http-proxy -host localhost -port 4443 -cert %h/.config/tesHal/proxy/tls-cert.pem -tls-key %h/.config/tesHal/proxy/tls-key.pem -key-file %h/.config/tesHal/private-key.pem
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=tesHal public key web server (serves the Tesla partner key on 127.0.0.1:8123)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m http.server 8123 --bind 127.0.0.1 --directory %h/.config/tesHal/pubkey-www
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
