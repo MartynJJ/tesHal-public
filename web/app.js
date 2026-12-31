@@ -33,8 +33,12 @@ function preload(keys) {
   for (const k of keys) if (!loaded.has(k)) { loaded.add(k); new Image().src = src(k); }
 }
 function show(key) {
-  if (key !== frameKey) { frameKey = key; $('#car').src = src(key); }
+  if (key !== frameKey) { frameKey = key; const car = $('#car'); delete car.dataset.fallback; car.src = src(key); }
 }
+document.addEventListener('error', e => {
+  const car = e.target;
+  if (car.id === 'car' && !car.dataset.fallback) { car.dataset.fallback = '1'; car.src = '/frames/side.webp?v=' + version; }
+}, true);
 const turn = i => 'turn' + String(((i % STEPS) + STEPS) % STEPS).padStart(2, '0');
 function openState() {
   const st = (S && S.state) || {};

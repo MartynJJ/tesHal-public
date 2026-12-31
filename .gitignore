@@ -1,9 +1,0 @@
-__pycache__/
-*.pyc
-*.db
-*.db-journal
-*.env
-*.pem
-*.key
-*.log
-web/frames/

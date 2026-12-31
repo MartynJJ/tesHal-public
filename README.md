@@ -45,15 +45,16 @@ trips, location, Sentry and software events. It is for one owner and one car.
 
 ## Render frames
 
-The car view is a set of WebP images, not included in this repo. Put your own render frames in
-`web/frames/`. The app expects these names:
+The car view is a set of WebP images. This repo ships only a single side view. Put your own full
+set of render frames in `web/frames/`. The app expects these names:
 
 - `turn00.webp` to `turn71.webp` (72 steps of a full turn, used by the drag control)
 - `wings1.webp` to `wings24.webp`, `frunk1.webp` to `frunk16.webp`, `trunk1.webp` to `trunk16.webp`
   (door animations, in order)
 - `xray.webp` and `lights.webp` (optional views)
 
-Renders should not show a licence plate. The app works without the frames, but the car view is blank.
+Renders should not show a licence plate. This repo ships one side-view still, `web/frames/side.webp`,
+which the app falls back to when a turn frame is missing. Add the full set alongside it if you have one.
 
 ## Layout
 
