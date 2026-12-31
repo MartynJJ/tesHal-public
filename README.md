@@ -13,6 +13,14 @@ trips, location, Sentry and software events. It is for one owner and one car.
 - The web app needs a token or sign-in. Location is kept in a local database. Trip routes are sent
   only to the signed-in browser, and nothing else leaves the machine.
 
+## Screenshots
+
+The screenshots use synthetic data from a test database, not a real car.
+
+| Overview | History (charts and trips) |
+|---|---|
+| ![Overview](docs/screenshots/overview.png) | ![History](docs/screenshots/history.png) |
+
 ## Requirements
 
 - Python 3.10 or newer (standard library only for the app).

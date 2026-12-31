@@ -149,7 +149,7 @@ function niceTicks(lo, hi, n = 4) {
   const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(st => st >= raw);
   const out = [];
-  for (let v = Math.floor(lo / step) * step; v <= hi + step / 2; v += step) out.push(+v.toFixed(6));
+  for (let v = Math.floor(lo / step) * step; v < hi + step; v += step) out.push(+v.toFixed(6));
   return out;
 }
 function table(head, rows) {
