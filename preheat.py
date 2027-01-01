@@ -141,8 +141,26 @@ def stop_climate():
     return command(t.vehicles()[0]["vin"], "auto_conditioning_stop")
 
 
+def _claim(job_id):
+    """Mark a pending job running. False if it was cancelled since the list was read."""
+    with _lock:
+        all_jobs = _load()
+        for j in all_jobs:
+            if j["id"] == job_id and j["status"] == "pending":
+                j["status"] = "running"
+                j["log"].append([int(time.time()), "started"])
+                _save(all_jobs)
+                return True
+    return False
+
+
+def _still(job_id, status):
+    return any(j["id"] == job_id and j["status"] == status for j in jobs())
+
+
 def _run(job):
-    _update(job["id"], status="running", note="started")
+    if not _claim(job["id"]):
+        return
     ok, notes = start_climate(job["temp"])
     for n in notes:
         _update(job["id"], note=n)
@@ -170,12 +188,12 @@ def tick():
     now = time.time()
     for job in jobs():
         try:
-            if job["status"] == "pending" and job["run_at"] <= now:
+            if job["status"] == "pending" and job["run_at"] <= now and _still(job["id"], "pending"):
                 if now - job["run_at"] > LATE_LIMIT:
                     _update(job["id"], status="missed", note="server was down at the scheduled time")
                 else:
                     _run(job)
-            elif job["status"] == "on" and job.get("off_at") and job["off_at"] <= now:
+            elif job["status"] == "on" and job.get("off_at") and job["off_at"] <= now and _still(job["id"], "on"):
                 _auto_off(job)
         except Exception as e:  # one bad job must not stop the scheduler
             _update(job["id"], status="failed", note="error: %s" % e)

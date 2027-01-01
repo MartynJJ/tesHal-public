@@ -1,7 +1,7 @@
 """Local log of the car's state, charge sessions, trips, events and Tesla charging bills.
 
 Reads only: the vehicle list, vehicle_data while the car is awake, vehicle_data_cached, and charging history.
-Never wakes the car and sends no commands. Location is stored locally.
+Never wakes the car and sends no commands. Location is stored locally (owner approved, 2026-12-31).
 """
 import csv
 import io
@@ -20,6 +20,7 @@ DB = os.path.join(t.CFG, "telemetry.db")
 MOVING = ("D", "R")
 CHARGING = "Charging"
 GAP_CLOSE = 3 * 3600
+PARK_GRACE = 600
 INTERVAL = {"moving": 120, "charging": 1800, "idle": 1800}
 TABLES = ("samples", "charge_sessions", "trips", "events", "bills")
 SAMPLE_COLS = ("source", "odometer", "speed", "shift_state", "battery_level", "usable_battery_level",
@@ -34,6 +35,8 @@ CHARGE_COLS = ("start_ts", "end_ts", "closed", "end_reason", "start_soc", "end_s
 TRIP_COLS = ("start_ts", "end_ts", "closed", "start_odometer", "end_odometer", "start_soc", "end_soc",
              "start_range", "end_range", "max_speed", "samples")
 _lock = threading.Lock()
+_schema_ready = set()
+_summary = {"key": None, "data": None}
 _st = {"online": False, "live_at": 0.0, "charging": False, "moving": False}
 
 
@@ -43,6 +46,8 @@ def _connect():
     con.row_factory = sqlite3.Row
     if new:
         os.chmod(DB, 0o600)
+    elif DB in _schema_ready:
+        return con
     con.executescript(
         "create table if not exists samples (id integer primary key, ts integer not null);"
         "create table if not exists charge_sessions (id integer primary key, start_ts integer not null);"
@@ -56,6 +61,7 @@ def _connect():
     _add_missing(con, "samples", SAMPLE_COLS)
     _add_missing(con, "charge_sessions", CHARGE_COLS)
     _add_missing(con, "trips", TRIP_COLS)
+    _schema_ready.add(DB)
     return con
 
 
@@ -173,6 +179,11 @@ def _trip(con, ts, s):
                     "max_speed=max(coalesce(max_speed, 0), coalesce(?, 0)), samples=samples+1 where id=?",
                     (ts, s["odometer"], s["battery_level"], s["battery_range"], s["speed"], open_["id"]))
     elif open_ is not None:
+        # The first parked reading holds the real finish, unless it came much later.
+        con.execute("update trips set end_ts=?, end_odometer=coalesce(?, end_odometer), "
+                    "end_soc=coalesce(?, end_soc), end_range=coalesce(?, end_range), samples=samples+1 "
+                    "where id=? and end_ts >= ?",
+                    (ts, s["odometer"], s["battery_level"], s["battery_range"], open_["id"], ts - PARK_GRACE))
         con.execute("update trips set closed=1 where id=?", (open_["id"],))
 
 
@@ -269,8 +280,9 @@ def fetch_bills():
         con = _connect()
         try:
             for b in rows:
-                con.execute("insert or ignore into bills (id, start_ts, end_ts, cost, currency, kwh) "
-                            "values (?, ?, ?, ?, ?, ?)",
+                con.execute("insert into bills (id, start_ts, end_ts, cost, currency, kwh) "
+                            "values (?, ?, ?, ?, ?, ?) on conflict(id) do update set end_ts=excluded.end_ts, "
+                            "cost=excluded.cost, currency=excluded.currency, kwh=excluded.kwh",
                             (str(b["id"]), _epoch(b["date"]), _epoch(b["end"]), b["cost"], b["currency"], b["kwh"]))
             con.commit()
         finally:
@@ -335,18 +347,24 @@ def summary():
     with _lock:
         con = _connect()
         try:
+            st = os.stat(DB)
+            version = (DB, st.st_mtime_ns, st.st_size)
+            if _summary["key"] == version:
+                return _summary["data"]
+
             def rows(q):
                 return [dict(r) for r in con.execute(q).fetchall()]
             sessions = rows("select * from charge_sessions order by start_ts desc limit 200")
             trips = rows("select * from trips order by start_ts desc limit 200")
-            bills = rows("select * from bills order by start_ts desc limit 100")
+            bills = rows("select * from bills order by start_ts desc limit 500")
             events = rows("select * from events order by ts desc limit 300")
             all_sessions = rows("select * from charge_sessions")
             all_trips = rows("select * from trips where closed=1")
             first = con.execute("select min(ts) as t, count(*) as n from samples").fetchone()
             last_sw = con.execute("select sw_status, sw_version, sw_install_perc, car_version from samples "
                                   "where sw_status is not null order by id desc limit 1").fetchone()
-            billed = con.execute("select sum(kwh) as kwh, sum(cost) as cost from bills").fetchone()
+            billed = con.execute("select sum(kwh) as kwh, sum(cost) as cost, "
+                                 "group_concat(distinct nullif(currency, '')) as currency from bills").fetchone()
         finally:
             con.close()
     pack = _pack_kwh(all_sessions)
@@ -372,13 +390,14 @@ def summary():
         p["kwh"] += s["energy_added_kwh"] or 0
         p["last_ts"] = max(p["last_ts"], s["start_ts"])
     ev = [dict(e) for e in events]
-    return {
+    data = {
         "since": first["t"], "samples": first["n"],
         "totals": {
             "charge_sessions": len(all_sessions), "charged_kwh": sum(s["energy_added_kwh"] or 0 for s in all_sessions),
             "trips": len(all_trips), "miles_driven": sum((tr["end_odometer"] or 0) - (tr["start_odometer"] or 0)
                                                          for tr in all_trips if tr["end_odometer"] and tr["start_odometer"]),
-            "billed_kwh": billed["kwh"], "billed_cost": billed["cost"], "pack_kwh_estimate": round(pack, 1) if pack else None,
+            "billed_kwh": billed["kwh"], "billed_cost": billed["cost"],
+            "billed_currency": billed["currency"], "pack_kwh_estimate": round(pack, 1) if pack else None,
         },
         "software": dict(last_sw) if last_sw else None,
         "sentry_periods": _sentry_periods(reversed(ev)),
@@ -386,6 +405,8 @@ def summary():
         "places": sorted(places.values(), key=lambda p: -p["sessions"]),
         "charge_sessions": sessions, "trips": trips, "bills": bills,
     }
+    _summary.update(key=version, data=data)
+    return data
 
 
 def trip_route(trip_id):
@@ -404,13 +425,14 @@ def trip_route(trip_id):
     return {"trip": dict(tr), "points": [dict(p) for p in pts]}
 
 
-def series(days=14):
+def series(days=14, bucket=1800):
+    """Battery level, one reading per bucket so the chart stays light however often the car is read."""
     cutoff = int(time.time()) - days * 86400
     with _lock:
         con = _connect()
         try:
-            pts = con.execute("select ts, battery_level from samples where ts > ? and battery_level is not null "
-                              "order by ts limit 5000", (cutoff,)).fetchall()
+            pts = con.execute("select max(ts) as ts, battery_level from samples where ts > ? and battery_level is not null "
+                              "group by ts / ? order by ts", (cutoff, bucket)).fetchall()
         finally:
             con.close()
     return [dict(p) for p in pts]

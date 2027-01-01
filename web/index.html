@@ -8,10 +8,12 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Model X">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
 </head>
 <body>
 <main>
@@ -19,34 +21,33 @@
     <header>
       <div>
         <h1 id="name">Model X</h1>
-        <p id="status">Loading</p>
+        <p id="status" role="status">Loading</p>
       </div>
       <div class="actions">
-        <button class="link" id="refresh">Refresh</button>
-        <button class="link" id="wake">Wake</button>
+        <button type="button" class="link" id="refresh">Refresh</button>
+        <button type="button" class="link" id="wake">Wake</button>
       </div>
     </header>
-    <div id="view"><img id="car" alt="Your car. Drag to turn it." draggable="false"></div>
+    <div id="view" data-frames="{{frames}}" role="slider" tabindex="0" aria-label="Turn the car" aria-valuemin="0" aria-valuemax="355" aria-valuenow="40"><img id="car" src="/frames/turn08.webp?v={{frames}}" width="1080" height="680" alt="" fetchpriority="high" draggable="false"></div>
     <div class="range">
       <div><b id="miles">–</b><span>mi</span></div>
       <div class="right"><b id="batt">–</b><span>%</span></div>
     </div>
-    <div class="meter"><i id="meter"></i></div>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
     <p id="chargeline" class="chargeline"></p>
   </section>
 
   <section class="panel">
-    <nav id="tabs">
-      <button data-tab="overview" aria-selected="true">Overview</button>
-      <button data-tab="climate">Climate</button>
-      <button data-tab="charge">Charging</button>
-      <button data-tab="controls">Controls</button>
-      <button data-tab="history">History</button>
-    </nav>
-    <div id="body"></div>
+    <div id="tabs" role="tablist" aria-label="Sections">
+      <button type="button" role="tab" id="tab-overview" data-tab="overview" aria-controls="body" aria-selected="true">Overview</button>
+      <button type="button" role="tab" id="tab-climate" data-tab="climate" aria-controls="body" aria-selected="false">Climate</button>
+      <button type="button" role="tab" id="tab-charge" data-tab="charge" aria-controls="body" aria-selected="false">Charging</button>
+      <button type="button" role="tab" id="tab-controls" data-tab="controls" aria-controls="body" aria-selected="false">Controls</button>
+      <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="body" aria-selected="false">History</button>
+    </div>
+    <div id="body" role="tabpanel" aria-labelledby="tab-overview" tabindex="0"><p class="note">Reading the car…</p></div>
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js"></script>
 </body>
 </html>
