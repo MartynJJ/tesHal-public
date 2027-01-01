@@ -127,7 +127,7 @@ def start_climate(temp):
         notes.append("car woke")
     if temp is not None:
         ok, why = command(v["vin"], "set_temps", {"driver_temp": temp, "passenger_temp": temp})
-        notes.append("temperature %s C: %s" % (temp, "ok" if ok else why))
+        notes.append("temperature %g C (%d F): %s" % (temp, round(temp * 9 / 5 + 32), "ok" if ok else why))
     for attempt in (1, 2, 3):
         ok, why = command(v["vin"], "auto_conditioning_start")
         notes.append("climate start (try %d): %s" % (attempt, "ok" if ok else why))
