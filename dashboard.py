@@ -124,6 +124,17 @@ def new_session():
     return sid
 
 
+def revoke_session(sid):
+    tmp = SESSION_FILE + ".tmp"
+    with _session_lock:
+        sess = _sessions()
+        sess.pop(hashlib.sha256(sid.encode()).hexdigest(), None)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(sess, f)
+        os.replace(tmp, SESSION_FILE)
+
+
 def session_ok(sid):
     if not sid:
         return False
@@ -232,15 +243,18 @@ def summary_cached():
 
 
 LOGIN_CSS = """*{box-sizing:border-box}
+html{color-scheme:light;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#eeeeec;color:#17181a;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;-webkit-font-smoothing:antialiased}
-form{background:#fff;border:1px solid #e3e3e0;border-radius:6px;padding:24px;width:min(90vw,340px)}
-h1{margin:0 0 16px;font-size:22px;font-weight:600;letter-spacing:-.01em}
-label{font-size:13px;color:#5b5e63}
+form{background:#fff;border:1px solid #e3e3e0;border-radius:6px;padding:20px;width:min(100vw - 40px,340px)}
+h1{margin:0 0 16px;font-size:22px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
+label{display:block;font-size:13px;color:#5b5e63}
 input,button{font:inherit;width:100%;min-height:44px;border-radius:6px}
-input{font-size:16px;padding:0 12px;border:1px solid #85888c;background:#fff;color:inherit;margin:4px 0 16px}
-button{border:0;background:#17181a;color:#fff;cursor:pointer}
-p{margin:0 0 16px;color:#a3261c}
-:focus-visible{outline:2px solid #1f5fa8;outline-offset:2px}"""
+input{font-size:16px;padding:0 10px;border:1px solid #85888c;background:#fff;color:inherit;margin:4px 0 16px}
+button{border:1px solid #17181a;background:#17181a;color:#fff;cursor:pointer;transition:background-color .15s}
+button:hover,button:active{background:#33353a}
+p{margin:0 0 16px;font-size:13px;color:#9a5b00}
+:focus-visible{outline:2px solid #1f5fa8;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none}}"""
 LOGIN = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eeeeec"><title>Sign in</title><link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-180.png"><link rel="manifest" href="/manifest.webmanifest">
@@ -427,6 +441,13 @@ class Handler(BaseHTTPRequestHandler):
                     new_session(), SESSION_DAYS * 86400)
                 return self._send(302, "", "text/plain", cookie=cookie, location="/")
             return self._send(401, LOGIN.replace("<!--error-->", LOGIN_ERROR, 1), "text/html; charset=utf-8")
+        if url.path == "/api/logout":
+            if self.headers.get("X-tesHal") != "1":
+                return self._json({"error": "missing header"}, 403)
+            if cookie_tok and session_ok(cookie_tok):
+                revoke_session(cookie_tok)
+            return self._send(200, json.dumps({"ok": True}), "application/json",
+                              cookie="tesHal=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict")
         if url.path not in ("/api/wake", "/api/schedules", "/api/schedules/cancel", "/api/command", "/api/arm"):
             return self._send(405, "not allowed", "text/plain")
         if not (session_ok(cookie_tok) or token_ok(cookie_tok) or token_ok(bearer)):

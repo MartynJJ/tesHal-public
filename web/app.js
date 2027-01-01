@@ -67,10 +67,14 @@ function show(key) {
   const k = nearest(key);
   if (k !== painted) { painted = k; $('#car').src = src(k); }
 }
+const sideFrame = () => '/frames/side.webp?v=' + version;
 document.addEventListener('error', e => {
-  const car = e.target;
-  if (car.id === 'car' && !car.dataset.fallback) { car.dataset.fallback = '1'; car.src = '/frames/side.webp?v=' + version; }
+  if (e.target.id === 'car' && !e.target.src.includes('side.webp')) e.target.src = sideFrame();
 }, true);
+{
+  const car = document.getElementById('car');
+  if (car && car.complete && !car.naturalWidth && !car.src.includes('side.webp')) car.src = sideFrame();
+}
 const everyTurn = () => [8, 4, 2, 1].flatMap(n => Array.from({ length: STEPS / n }, (_, i) => turn(i * n)));
 function openState() {
   const st = (S && S.state) || {};
@@ -183,8 +187,12 @@ function sendSoon(id, value, label) {
 
 const row = (label, right, sub) => el('div', { class: 'row' },
   el('div', { class: 'label', text: label }, sub && el('small', { text: sub })), right);
+/* Rows whose controls are too wide to share a narrow line with the label. */
+const wideRow = (...args) => { const r = row(...args); r.classList.add('stack'); return r; };
 const value = text => el('div', { class: 'value', text });
 const note = text => el('p', { class: 'note', text });
+const failed = (text, retry) => el('div', { class: 'empty' }, note(text), btn('Try again', retry));
+const unread = part => Object.keys(part || {}).length ? null : note('No reading yet. Press Wake to read the car.');
 const btn = (text, fn, cls, key) => el('button', { type: 'button', class: cls, text, onclick: fn, 'data-key': key });
 const ctl = (...kids) => el('div', { class: 'ctl' }, ...kids);
 function seg(label, options, current, fn) {
@@ -195,7 +203,7 @@ const onOff = (id, label, current, sub) => row(label,
   seg(label, [[false, 'Off'], [true, 'On']], known(current) ? !!current : undefined, v => send(id, v, label + (v ? ' on' : ' off'))), sub);
 function stepper(label, shown, down, up) {
   return el('div', { class: 'ctl stepper', role: 'group', 'aria-label': label }, el('button', { type: 'button', text: '−', 'aria-label': label + ' down', onclick: down }),
-    el('b', { text: shown }), el('button', { type: 'button', text: '+', 'aria-label': label + ' up', onclick: up }));
+    el('b', { class: 'set', text: shown }), el('button', { type: 'button', text: '+', 'aria-label': label + ' up', onclick: up }));
 }
 
 function holdButton(id, text) {
@@ -246,7 +254,7 @@ function gateTick() {
 const hmin = m => m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
 const CHARGE = { Disconnected: 'Not plugged in', Stopped: 'Plugged in, not charging', Complete: 'Charge complete', NoPower: 'Plugged in, no power', Starting: 'Starting to charge' };
 const chargeText = s => CHARGE[s] || s || '–';
-const CH = { w: 640, h: 200, l: 40, r: 12, t: 10, b: 26 };
+const CH = { w: 640, h: 200, l: 40, r: 0, t: 8, b: 26 };
 const svgEl = (tag, attrs = {}, ...kids) => {
   const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -307,10 +315,10 @@ function barChart(bars, fmtY, read) {
   const slot = (CH.w - CH.l - CH.r) / bars.length, bw = Math.min(40, Math.max(slot - 4, 2));
   const mid = i => CH.l + (i + .5) * slot;
   const Y = y => CH.h - CH.b - (y / top) * (CH.h - CH.t - CH.b);
-  const every = Math.ceil(48 / slot);
+  const every = Math.ceil(60 / slot);
   const rects = bars.map((b, i) => svgEl('rect', { class: 'bar', x: mid(i) - bw / 2, y: Y(b.y), width: bw, height: CH.h - CH.b - Y(b.y) }));
   const svg = plot(...axis(ticks, Y, fmtY), ...rects,
-    ...bars.map((b, i) => (bars.length - 1 - i) % every ? null : xText(Math.min(mid(i), CH.w - 20), 'middle', b.short)));
+    ...bars.map((b, i) => (bars.length - 1 - i) % every ? null : xText(Math.min(mid(i), CH.w - 26), 'middle', b.short)));
   track(svg, bars.map((_, i) => mid(i)), i => {
     rects.forEach((r, j) => r.classList.toggle('dim', i >= 0 && i !== j));
     read(i);
@@ -355,13 +363,16 @@ const PAGES = {
     const st = S.state || {}, c = S.climate || {};
     const doors = [['df', 'driver'], ['pf', 'passenger'], ['dr', 'rear left'], ['pr', 'rear right'], ['ft', 'frunk'], ['rt', 'trunk']].filter(([k]) => st[k]).map(([, n]) => n);
     return [
+      unread(S.state),
       ...softwareRows(),
       row('Doors', value(st.locked === undefined ? '–' : st.locked ? 'Locked' : 'Unlocked'), doors.length ? 'Open: ' + doors.join(', ') : known(st.df) ? 'All closed' : undefined),
       row('Cabin', value(temp(c.inside_temp)), 'Outside ' + temp(c.outside_temp)),
       row('Sentry', value(known(st.sentry_mode) ? st.sentry_mode ? 'On' : 'Off' : '–')),
       el('h2', { text: 'Tyres' }),
-      row('Front', value(psi(st.tpms_pressure_fl) + ' · ' + psi(st.tpms_pressure_fr)), 'Left · right'),
-      row('Rear', value(psi(st.tpms_pressure_rl) + ' · ' + psi(st.tpms_pressure_rr)), 'Left · right'),
+      row('Front left', value(psi(st.tpms_pressure_fl))),
+      row('Front right', value(psi(st.tpms_pressure_fr))),
+      row('Rear left', value(psi(st.tpms_pressure_rl))),
+      row('Rear right', value(psi(st.tpms_pressure_rr))),
       el('h2', { text: 'Vehicle' }),
       row('Odometer', value(st.odometer ? Math.round(st.odometer).toLocaleString() + ' mi' : '–')),
       row('Software', value(st.car_version ? st.car_version.split(' ')[0] : '–')),
@@ -375,6 +386,7 @@ const PAGES = {
     const setTemp = by => { const n = Math.min(28, Math.max(15, Math.round(moved(by) * 2) / 2)); S.climate = { ...c, driver_temp_setting: n }; render(); sendSoon('temp', n, 'Temperature ' + temp(n)); };
     const seat = (id, label, level) => row(label, seg(label + ' seat heat', [[0, 'Off'], [1, '1'], [2, '2'], [3, '3']], level, v => send(id, v, label + ' heat ' + (v || 'off'))));
     return [
+      unread(S.climate),
       onOff('climate', 'Climate', c.is_climate_on, 'Cabin ' + temp(c.inside_temp)),
       row('Temperature', stepper('Temperature', temp(c.driver_temp_setting), () => setTemp(-1), () => setTemp(1))),
       onOff('defrost', 'Defrost', c.defrost_mode),
@@ -383,7 +395,7 @@ const PAGES = {
       seat('seat_fl', 'Driver', c.seat_heater_left), seat('seat_fr', 'Passenger', c.seat_heater_right),
       seat('seat_rl', 'Rear left', c.seat_heater_rear_left), seat('seat_rr', 'Rear right', c.seat_heater_rear_right),
       el('h2', { text: 'Modes' }),
-      row('Keep climate on', seg('Keep climate on', [[0, 'Off'], [1, 'Keep'], [2, 'Dog'], [3, 'Camp']], { off: 0, on: 1, dog: 2, party: 3, camp: 3 }[c.climate_keeper_mode],
+      wideRow('Keep climate on', seg('Keep climate on', [[0, 'Off'], [1, 'Keep'], [2, 'Dog'], [3, 'Camp']], { off: 0, on: 1, dog: 2, party: 3, camp: 3 }[c.climate_keeper_mode],
         (v, l) => send('keeper', v, 'Climate mode ' + l))),
       onOff('bioweapon', 'Bioweapon defence', undefined),
       onOff('overheat', 'Overheat protection', c.cabin_overheat_protection === undefined ? undefined : c.cabin_overheat_protection !== 'Off'),
@@ -394,7 +406,7 @@ const PAGES = {
   charge() {
     const ch = S.charge || {};
     const limit = el('input', { type: 'range', min: 50, max: 100, step: 1, value: ch.charge_limit_soc || 80, 'aria-label': 'Charge limit' });
-    const shown = value((ch.charge_limit_soc || '–') + '%');
+    const shown = el('b', { class: 'set end', text: ch.charge_limit_soc ? ch.charge_limit_soc + '%' : '–' });
     limit.addEventListener('input', () => { shown.textContent = limit.value + '%'; S.charge = { ...S.charge, charge_limit_soc: Number(limit.value) }; });
     limit.addEventListener('pointerdown', () => { sliding = true; });
     limit.addEventListener('change', () => sendSoon('charge_limit', Number(limit.value), 'Charge limit ' + limit.value + '%'));
@@ -403,16 +415,17 @@ const PAGES = {
     const setAmps = v => { const n = Math.min(max, Math.max(5, v)); S.charge = { ...S.charge, charge_current_request: n }; render(); sendSoon('charge_amps', n, 'Current ' + n + ' A'); };
     const detail = ch.charging_state === 'Charging' ? [known(ch.charger_power) && ch.charger_power + ' kW', ch.minutes_to_full_charge && hmin(ch.minutes_to_full_charge) + ' left'].filter(Boolean).join(' · ') : '';
     return [
+      unread(S.charge),
       row('Status', value(chargeText(ch.charging_state)), detail),
       row('Charging', ctl(btn('Start', () => send('charge', true, 'Start charging')), btn('Stop', () => send('charge', false, 'Stop charging')))),
       row('Limit', ctl(limit, shown)),
       row('Current', stepper('Current', known(ch.charge_current_request || ch.charger_actual_current) ? amps + ' A' : '–', () => setAmps(amps - 1), () => setAmps(amps + 1))),
-      el('p', { class: 'note', text: 'The charge port is under Controls, because it moves.' }),
+      note('The charge port is under Controls, because it moves.'),
     ];
   },
   controls() {
     const left = Date.now() < armedUntil;
-    const gate = el('div', { class: 'gate' },
+    const gate = el('div', { class: left ? 'gate armed' : 'gate' },
       el('div', {}, el('b', { id: 'gate', text: gateText() }),
         el('p', { class: 'note', id: 'gatenote', text: left ? 'Press and hold a button to run it.' : 'Check there is room around and above the car first.' })),
       left ? btn('Lock again', () => arm(false), null, 'gate') : btn('There is room', () => arm(true), 'main', 'gate'));
@@ -427,9 +440,9 @@ const PAGES = {
       row('Charge port', ctl(holdButton('port_open', 'Open port'), holdButton('port_close', 'Close port'))),
       row('Drive without key', ctl(holdButton('remote_start', 'Remote start'))),
       el('h2', { text: 'Find and signal' }),
-      row('Signal', ctl(btn('Flash lights', () => send('flash', null, 'Flash')), btn('Honk', () => send('honk', null, 'Honk')), btn('Boombox', () => send('boombox', null, 'Boombox')))),
+      wideRow('Signal', ctl(btn('Flash lights', () => send('flash', null, 'Flash')), btn('Honk', () => send('honk', null, 'Honk')), btn('Boombox', () => send('boombox', null, 'Boombox')))),
       el('h2', { text: 'Media' }),
-      row('Playback', ctl(btn('Previous', () => send('media_prev', null, 'Previous')), btn('Play / pause', () => send('media_toggle', null, 'Play / pause')), btn('Next', () => send('media_next', null, 'Next')))),
+      wideRow('Playback', ctl(btn('Previous', () => send('media_prev', null, 'Previous')), btn('Play / pause', () => send('media_toggle', null, 'Play / pause')), btn('Next', () => send('media_next', null, 'Next')))),
       row('Volume', ctl(btn('Down', () => send('volume_down', null, 'Volume down')), btn('Up', () => send('volume_up', null, 'Volume up')))),
       el('h2', { text: 'Send to navigation' }),
       shareForm(),
@@ -437,17 +450,18 @@ const PAGES = {
   },
   history() {
     if (!more || !tel) {
-      if (moreFailed) return [note('History did not load.'), btn('Try again', () => { moreFailed = false; render(); })];
+      if (moreFailed) return [failed('History did not load. Try again in a moment.', () => { moreFailed = false; render(); })];
       loadMore();
       return [note('Loading history…')];
     }
     const T = tel, tt = T.totals || {};
-    CH.w = Math.min(640, Math.max(280, $('#body').clientWidth));
+    CH.w = Math.max(280, $('#body').clientWidth);
     const n = (x, d = 0) => known(x) ? Number(x).toLocaleString([], { maximumFractionDigits: d }) : '–';
     const currency = tt.billed_currency && !tt.billed_currency.includes(',') ? tt.billed_currency : '';
     const money = (x, cur = currency) => known(x) ? x.toLocaleString([], { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur ? ' ' + cur : '') : '–';
     const latest = (items, max, draw, none) => items.length ? [...items.slice(0, max).map(draw), items.length > max && note('Latest ' + max + ' of ' + items.length + '.')] : [note(none)];
     const dots = bits => bits.filter(Boolean).join(' · ');
+    const tally = (count, sum, unit) => dots([known(count) && n(count), known(sum) && n(sum, 1) + unit]) || '–';
     const day = ts => new Date(ts * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
     const dur = sec => hmin(Math.round(sec / 60));
     const exp = (table, label) => el('a', { href: '/api/export/' + table + '.csv', text: label });
@@ -519,30 +533,31 @@ const PAGES = {
     return [
       el('h2', { text: 'Summary' }),
       row('Recording since', value(T.since ? day(T.since) : 'Not yet')),
-      row('Charge sessions', value(n(tt.charge_sessions) + ' · ' + n(tt.charged_kwh, 1) + ' kWh')),
-      row('Trips', value(n(tt.trips) + ' · ' + n(tt.miles_driven, 1) + ' mi')),
-      row('Pack size (estimate)', value(tt.pack_kwh_estimate ? n(tt.pack_kwh_estimate, 1) + ' kWh' : 'Needs a charge of 15% or more')),
+      row('Charge sessions', value(tally(tt.charge_sessions, tt.charged_kwh, ' kWh'))),
+      row('Trips', value(tally(tt.trips, tt.miles_driven, ' mi'))),
+      row('Pack size (estimate)', value(tt.pack_kwh_estimate ? n(tt.pack_kwh_estimate, 1) + ' kWh' : '–'), !tt.pack_kwh_estimate && 'Needs a charge of 15% or more'),
       row('Billed by Tesla', value(known(tt.billed_cost) ? n(tt.billed_kwh, 1) + ' kWh · ' + money(tt.billed_cost) : '–')),
-      el('p', { class: 'note files' }, 'Download', exp('samples', 'Samples'), exp('charge_sessions', 'Charge sessions'), exp('trips', 'Trips'), exp('events', 'Events'), exp('bills', 'Bills')),
+      el('h2', { text: 'Download as CSV' }),
+      el('div', { class: 'files' }, exp('samples', 'Samples'), exp('charge_sessions', 'Charge sessions'), exp('trips', 'Trips'), exp('events', 'Events'), exp('bills', 'Bills')),
       el('h2', { text: 'Charts' }),
-      ...(charts.length ? charts : [note('Charts appear once there is some data.')]),
+      ...(charts.length ? charts : [note('No charts yet. They appear after a few readings.')]),
       el('h2', { text: 'Trips' }),
-      ...latest(trips, 15, tripRow, 'None yet.'),
+      ...latest(trips, 15, tripRow, 'No trips yet. They appear after the next drive.'),
       el('h2', { text: 'Charge sessions' }),
       ...latest(sessions, 15, c => row(when(c.start_ts), value(c.energy_added_kwh ? n(c.energy_added_kwh, 1) + ' kWh' : '–'), dots([
         known(c.start_soc) && known(c.end_soc) && c.start_soc + ' → ' + c.end_soc + '%',
-        c.miles_added_rated && n(c.miles_added_rated) + ' mi', c.fast && 'fast', !c.closed && 'not finished'])), 'None yet.'),
+        c.miles_added_rated && n(c.miles_added_rated) + ' mi', c.fast && 'fast', !c.closed && 'not finished'])), 'No charge sessions yet. They appear after the next charge.'),
       el('h2', { text: 'Places you charge' }),
-      ...(placeRows.length ? placeRows : [note('None yet.')]),
+      ...(placeRows.length ? placeRows : [note('No places yet. They appear after the next charge.')]),
       el('h2', { text: 'Sentry' }),
-      ...latest(T.sentry_periods || [], 15, pr => row(when(pr.start_ts), value(pr.end_ts ? dur(pr.end_ts - pr.start_ts) : 'On at last reading')), 'No Sentry periods logged yet.'),
+      ...latest(T.sentry_periods || [], 15, pr => row(when(pr.start_ts), value(pr.end_ts ? dur(pr.end_ts - pr.start_ts) : 'On at last reading')), 'No Sentry periods yet. They appear once Sentry has been on.'),
       ...wakes.slice(0, 15).map(e => row(when(e.ts), value('Woke while Sentry was on'))),
       note('The Fleet API shows whether Sentry is on, not the clips or alerts it records. Those would need Tesla telemetry streaming.'),
       el('h2', { text: 'Software' }),
       ...swRows,
-      ...latest(swEvents, 15, e => row(when(e.ts), value(kindLabel[e.kind]), e.detail || undefined), 'No updates logged yet.'),
+      ...latest(swEvents, 15, e => row(when(e.ts), value(kindLabel[e.kind]), e.detail || undefined), 'No updates yet. They appear after the next install.'),
       el('h2', { text: 'Paid charging' }),
-      ...latest(more.charging || [], 30, c => row(c.date ? day(new Date(c.date) / 1000) : '–', value(dots([c.kwh && n(c.kwh) + ' kWh', known(c.cost) && money(c.cost, c.currency)]) || '–')), more.charging_error || 'None recorded.'),
+      ...latest(more.charging || [], 30, c => row(c.date ? day(new Date(c.date) / 1000) : '–', value(dots([c.kwh && n(c.kwh) + ' kWh', known(c.cost) && money(c.cost, c.currency)]) || '–')), more.charging_error || 'No paid charging yet. Tesla bills appear here.'),
     ];
   },
 };
@@ -561,7 +576,7 @@ function preheatForm() {
     const p = n => String(n).padStart(2, '0');
     draft = { when: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T05:00`, temp: 21, off: 30 };
   }
-  const at = el('input', { type: 'datetime-local', value: draft.when, 'aria-label': 'Start at' });
+  const at = el('input', { type: 'datetime-local', class: 'all', value: draft.when, 'aria-label': 'Start at' });
   const t = el('select', { 'aria-label': 'Temperature' }, ...Array.from({ length: 11 }, (_, i) => el('option', { value: 16 + i, text: temp(16 + i), selected: 16 + i === draft.temp })));
   const off = el('select', { 'aria-label': 'Turn off after' }, ...[[15, 'Off after 15 min'], [30, 'Off after 30 min'], [60, 'Off after 60 min'], [0, 'Leave on']].map(([v, l]) => el('option', { value: v, text: l, selected: v === draft.off })));
   at.addEventListener('change', () => { draft.when = at.value; });
@@ -584,7 +599,7 @@ function preheatForm() {
       loadJobs();
     }) : value(j.status[0].toUpperCase() + j.status.slice(1)), open && j.status === 'on' ? 'Running. ' + last : last);
   });
-  return [el('form', { class: 'form', onsubmit: submit }, at, t, off, el('button', { type: 'submit', class: 'main', text: 'Schedule' })), ...list];
+  return [el('form', { class: 'form fields', onsubmit: submit }, at, t, off, el('button', { type: 'submit', class: 'main all', text: 'Schedule' })), ...list];
 }
 
 const keyOf = e => e.dataset.key || e.getAttribute('aria-label') || e.textContent;
@@ -593,7 +608,7 @@ function render() {
   if (holding || sliding || (at && (at.tagName === 'SELECT' || (at.tagName === 'INPUT' && at.type !== 'range')))) return;
   const same = at && [...body.querySelectorAll(at.tagName)].filter(e => keyOf(e) === keyOf(at)).indexOf(at);
   if (!S && tab !== 'history') {
-    body.replaceChildren(stale ? el('div', { class: 'empty' }, note('The car could not be read.'), btn('Try again', load)) : note('Reading the car…'));
+    body.replaceChildren(stale ? failed('The car could not be read. Try again in a moment.', load) : note('Reading the car…'));
     return;
   }
   body.replaceChildren(...PAGES[tab]().filter(Boolean));
@@ -670,6 +685,10 @@ $('#tabs').addEventListener('keydown', e => {
   const b = tabs[(to + tabs.length) % tabs.length];
   b.focus({ preventScroll: true }); select(b);
 });
+$('#signout').addEventListener('click', async () => {
+  await fetch('/api/logout', { method: 'POST', cache: 'no-store', headers: { 'X-tesHal': '1' } });
+  location.reload();
+});
 $('#refresh').addEventListener('click', async e => {
   const b = e.currentTarget;
   b.setAttribute('aria-disabled', 'true'); toast('Refreshing…', 30000);
@@ -680,6 +699,13 @@ $('#refresh').addEventListener('click', async e => {
 $('#wake').addEventListener('click', wake);
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { sliding = false; });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loadedAt > 120000) load(); });
+
+/* Charts are drawn at the page width, so a rotated phone needs them drawn again. */
+let resizeTimer;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (tab === 'history' && tel && $('#body').clientWidth !== CH.w) render(); }, 200);
+});
 
 setInterval(gateTick, 1000);
 setInterval(() => { if (tab === 'climate' && !document.hidden) loadJobs(); }, 20000);
